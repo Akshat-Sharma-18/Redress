@@ -81,10 +81,10 @@ Three cases the registry refuses to guess on, because each wrong answer cites la
 ## Evaluation
 
 **No numbers are published yet.** The harness is built and the metrics are
-defined; the golden set currently holds 5 seed cases against a 30–50 target,
-which is enough to validate the format and far too few to quote. Every claim
-in this README is about design, not measured performance — that distinction
-holds until the set is expanded and reviewed.
+defined; the golden set now holds 35 cases, within the 30–50 target, but
+still too few to quote as a headline number. Every claim in this README is
+about design, not measured performance — that distinction holds until the
+set is reviewed.
 
 ### Not all errors cost the same
 
