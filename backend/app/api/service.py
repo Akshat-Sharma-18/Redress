@@ -40,6 +40,11 @@ from app.retrieval.hybrid import HybridRetriever
 
 DEFAULT_MODEL = os.environ.get("REDRESS_MODEL", OLLAMA_DEFAULT_MODEL)
 DEFAULT_EMBED_MODEL = os.environ.get("REDRESS_EMBED_MODEL", "nomic-embed-text")
+# The ensemble cross-check needs a genuinely different embedder to be
+# meaningful -- see app/agents/gate.py's `_ensemble_check` -- so it stays off
+# (empty string) unless a second embedding model is named explicitly, same
+# convention as `--embed-model-2` in the eval harness.
+DEFAULT_EMBED_MODEL_2 = os.environ.get("REDRESS_EMBED_MODEL_2", "")
 OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
 def _parse_think(raw: str) -> bool | str:
     """REDRESS_THINK as either a switch or a reasoning effort level.
@@ -106,6 +111,7 @@ def build_pipeline(
     *,
     model: str = DEFAULT_MODEL,
     embed_model: str = DEFAULT_EMBED_MODEL,
+    embed_model_2: str = DEFAULT_EMBED_MODEL_2,
     host: str = OLLAMA_HOST,
     think: bool | str = DEFAULT_THINK,
 ) -> tuple[AuditPipeline, dict[str, int]]:
@@ -127,8 +133,10 @@ def build_pipeline(
 
     llm = OllamaStructuredLLM(model=model, host=host, think=think)
 
+    corpora = (("policy", policy_chunks), ("statute", statute_chunks))
+
     retrievers: dict[str, HybridRetriever] = {}
-    for name, chunks in (("policy", policy_chunks), ("statute", statute_chunks)):
+    for name, chunks in corpora:
         if not chunks:
             continue
         retrievers[name] = HybridRetriever(
@@ -136,10 +144,24 @@ def build_pipeline(
             lexical=BM25Index(chunks),
         )
 
+    secondary_retrievers: dict[str, HybridRetriever] | None = None
+    if embed_model_2:
+        secondary_retrievers = {}
+        for name, chunks in corpora:
+            if not chunks:
+                continue
+            secondary_retrievers[name] = HybridRetriever(
+                dense=DenseIndex(
+                    chunks, OllamaEmbedder(model=embed_model_2, host=host)
+                ),
+                lexical=BM25Index(chunks),
+            )
+
     pipeline = AuditPipeline(
         decomposition=DecompositionAgent(llm),
         adjudicator=GatedAdjudicator(ReconciliationAgent(llm), CritiqueAgent(llm)),
         retrievers=retrievers,
+        secondary_retrievers=secondary_retrievers,
     )
     counts = {"policy": len(policy_chunks), "statute": len(statute_chunks)}
     return pipeline, counts
